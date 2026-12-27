@@ -2,7 +2,7 @@
 
 All notable changes to `@figranium/sdk` are documented here.
 
-## 0.7.1 (unreleased)
+## 0.7.1
 
 - Use the canonical `POST /api/tasks/{id}/api` endpoint for saved Task execution, compatible with Browsers v1.
 

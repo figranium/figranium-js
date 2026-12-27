@@ -1,6 +1,7 @@
 name: Publish package to npm
 
 on:
+  workflow_dispatch:
   release:
     types: [published]
 
@@ -9,7 +10,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: npm-publish-${{ github.event.release.tag_name }}
+  group: npm-publish-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -17,6 +18,22 @@ jobs:
     name: Verify and publish
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
+      - name: Verify published tag and release date
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_TYPE" == "tag" ]]
+          TAG="$GITHUB_REF_NAME"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$TAG" == "v0.7.1" && "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
+            echo "::error::The Browsers v1 compatible SDK release is scheduled for December 29 (Cairo)."
+            exit 1
+          fi
+          STATUS="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.draft == false and .prerelease == false')"
+          [[ "$STATUS" == "true" ]]
+          SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)"
+          [[ "$SHA" == "$GITHUB_SHA" ]]
       - name: Check out repository
         uses: useblacksmith/checkout@v1
 
@@ -27,11 +44,21 @@ jobs:
           registry-url: https://registry.npmjs.org/
           package-manager-cache: false
 
+      - name: Verify version
+        run: node -e 'if ("v" + require("./package.json").version !== process.env.GITHUB_REF_NAME) process.exit(1)'
+
       - name: Install dependencies
         run: npm ci
 
       - name: Verify package
         run: npm run check
+
+      - name: Confirm Cairo publication date
+        run: |
+          if [[ "$GITHUB_REF_NAME" == "v0.7.1" && "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
+            echo "::error::Hold registry publication outside December 29 (Cairo)."
+            exit 1
+          fi
 
       - name: Publish with provenance
         run: npm publish --access public --provenance

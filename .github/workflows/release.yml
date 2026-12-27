@@ -1,6 +1,10 @@
 name: Create GitHub Release
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/release-requests/v0.7.1.json"
   workflow_dispatch:
     inputs:
       tag:
@@ -12,39 +16,100 @@ on:
         required: true
         type: string
       target:
-        description: Commit SHA or branch to tag
+        description: Exact commit SHA or main to tag
         required: false
         default: main
         type: string
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   release:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
-      - name: Validate inputs
+      - name: Read explicit release request
+        id: request
         env:
-          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          MANUAL_TAG: ${{ inputs.tag }}
+          MANUAL_TARGET: ${{ inputs.target }}
+          MANUAL_NOTES: ${{ inputs.notes }}
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid release tag: $TAG"
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            # Only the exact one-time release marker can trigger this path.
+            if [[ "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
+              echo "::error::Release requests may run only on December 29 (Cairo)."
+              exit 1
+            fi
+            REQUEST="$(gh api "repos/${GITHUB_REPOSITORY}/contents/.github/release-requests/v0.7.1.json?ref=${GITHUB_SHA}" --jq .content | base64 -d)"
+            TAG="$(jq -er '.tag' <<<"$REQUEST")"
+            TARGET="$(jq -er '.target' <<<"$REQUEST")"
+            NOTES="$(jq -er '.notes | strings | select(length > 0)' <<<"$REQUEST")"
+            [[ "$TAG" == "v0.7.1" && "$TARGET" =~ ^[a-f0-9]{40}$ ]]
+          else
+            TAG="$MANUAL_TAG"
+            TARGET="${MANUAL_TARGET:-main}"
+            NOTES="$MANUAL_NOTES"
+          fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TARGET" == "main" || "$TARGET" =~ ^[a-f0-9]{40}$ ]]
+          [[ -n "$NOTES" ]]
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/sdk-release-notes.md"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
+
+      - name: Validate exact target and release date
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.request.outputs.tag }}
+          TARGET: ${{ steps.request.outputs.target }}
+        run: |
+          set -euo pipefail
+          if [[ "$TAG" == "v0.7.1" && "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
+            echo "::error::The Browsers v1 compatible SDK release is scheduled for December 29 (Cairo)."
             exit 1
           fi
+          SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TARGET}" --jq .sha)"
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          VERSION="$(gh api "repos/${GITHUB_REPOSITORY}/contents/package.json?ref=${SHA}" --jq .content | base64 -d | jq -er .version)"
+          LOCK_VERSION="$(gh api "repos/${GITHUB_REPOSITORY}/contents/package-lock.json?ref=${SHA}" --jq .content | base64 -d | jq -er .version)"
+          [[ "$LOCK_VERSION" == "$VERSION" ]]
+          if [[ "$TAG" != "v$VERSION" ]]; then
+            echo "::error::Release tag $TAG does not match the package version $VERSION."
+            exit 1
+          fi
+          STATUS="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" -f head_sha="$SHA" -f event=push -f branch=main -f per_page=10 --jq '.workflow_runs[0].conclusion // "pending"')"
+          if [[ "$STATUS" != "success" ]]; then
+            echo "::error::Required validation has not passed on $SHA ($STATUS)."
+            exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
       - name: Create tag if needed
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-          TARGET: ${{ inputs.target }}
+          TAG: ${{ steps.request.outputs.tag }}
+          SHA: ${{ steps.target.outputs.sha }}
         run: |
+          set -euo pipefail
+          if [[ "$TAG" == "v0.7.1" && "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
+            echo "::error::Hold this release outside December 29 (Cairo)."
+            exit 1
+          fi
           if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
-            echo "Tag $TAG already exists."
+            EXISTING="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)"
+            if [[ "$EXISTING" != "$SHA" ]]; then
+              echo "::error::Existing $TAG points to $EXISTING, not the validated target $SHA."
+              exit 1
+            fi
           else
-            SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TARGET}" --jq .sha)"
             gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
-              -f ref="refs/tags/${TAG}" \
+              -f ref="refs/tags/$TAG" \
               -f sha="$SHA"
             echo "Created $TAG at $SHA."
           fi
@@ -52,16 +117,34 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-          NOTES: ${{ inputs.notes }}
+          TAG: ${{ steps.request.outputs.tag }}
         run: |
+          if [[ "$TAG" == "v0.7.1" && "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
+            echo "::error::Hold this release outside December 29 (Cairo)."
+            exit 1
+          fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG already exists; nothing to do."
             exit 0
           fi
-          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release-notes.md"
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" \
-            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --notes-file "$RUNNER_TEMP/sdk-release-notes.md" \
             --verify-tag
+
+      - name: Dispatch registry publication at the verified tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.request.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$TAG" == "v0.7.1" && "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
+            echo "::error::Hold this release outside December 29 (Cairo)."
+            exit 1
+          fi
+          STATUS="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.draft == false and .prerelease == false')"
+          [[ "$STATUS" == "true" ]]
+          # Releases created by GITHUB_TOKEN do not trigger release events.
+          # Dispatch the existing trusted publication workflow explicitly at the tag.
+          gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

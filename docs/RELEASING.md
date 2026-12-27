@@ -12,7 +12,7 @@ In the npm settings for `@figranium/sdk`, add a GitHub Actions trusted publisher
 - Allowed action: `npm publish`
 - Environment: leave empty
 
-The package does not currently exist on npm, so bootstrap the first release as follows:
+The package is already published. Only if trusted publishing must be bootstrapped for a new package should maintainers follow these historical first-publish steps:
 
 1. Create a granular npm access token that can publish packages under the `@figranium` scope and can bypass 2FA for automation.
 2. Add it temporarily to the GitHub repository as an Actions secret named `NPM_TOKEN`.
@@ -24,11 +24,11 @@ The npm CLI checks for trusted-publishing OIDC credentials before falling back t
 
 ## Release process
 
-1. Update the version in `package.json` and `package-lock.json`.
-2. Update `CHANGELOG.md`.
-3. Merge the version change into `main`.
-4. Create and publish a GitHub release whose tag matches the package version, such as `v0.1.0`.
-5. Confirm the `Publish package to npm` workflow succeeds.
-6. Verify the npm package page shows provenance for the released version.
+1. Update the version in `package.json` and `package-lock.json` and describe the changes in `CHANGELOG.md`.
+2. Push the version change to `main`; wait for CI to succeed for the exact commit being released.
+3. Run the **Create GitHub Release** workflow with the matching version tag, exact validated commit SHA, and release notes. It verifies the tag and manifest versions, confirms main-branch CI success, rejects mismatched existing tags, and explicitly dispatches the trusted publisher at the verified release tag.
+4. Confirm **Publish package to npm** succeeds, then verify the published package version and provenance on npm.
 
-The workflow performs a clean install, strict typecheck, tests, and package build before publishing. Published npm versions are immutable, so a failed or incorrect release must be followed by a new version.
+The 0.7.1 Browsers v1-compatible release is additionally guarded to December 29, 2026 (Cairo). Maintainers may initiate it that day by adding `.github/release-requests/v0.7.1.json` on main containing a JSON object with `tag`, the 40-character validated `target` commit SHA, and `notes`. Do not add this marker in advance. Normal main pushes do not publish packages.
+
+The publication workflow also accepts a GitHub release created by an authorized maintainer or a manual dispatch at an already published stable tag; both verify the release and exact SHA. The workflow runs a clean install, strict typecheck, tests, and package build before publishing. Published npm versions are immutable.
