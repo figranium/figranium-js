@@ -4,6 +4,8 @@ All notable changes to `@figranium/sdk` are documented here.
 
 ## 0.7.1 (unreleased)
 
+- Use the canonical `POST /api/tasks/{id}/api` endpoint for saved Task execution, compatible with Browsers v1.
+
 - Exposed session-only deletion of an individual saved Task version via `tasks.deleteVersion()`.
 - Added `cookieStateId` Task typing and serialization for named, default, and fresh cookie-state selection.
 - Added `databaseId` and `dedicated` to typed Baserow Task outputs.

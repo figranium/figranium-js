@@ -38,6 +38,8 @@ const result = await figranium.runTask(tasks[0].id, {
   variables: { query: "TypeScript SDK" },
 });
 
+Saved Task execution uses `POST /api/tasks/{id}/api` with an API key authorized for `tasks:run`. The old path is retired in Browsers v1.
+
 console.log(result.data);
 console.log(result.outcome); // success | error | stopped | crashed | anti_bot
 ```

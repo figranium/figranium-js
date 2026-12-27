@@ -151,7 +151,7 @@ export class TasksResource {
   }
 
   run<T = unknown>(id: string, input: ExecuteTaskOptions = {}, options?: RequestOptions) {
-    return this.http.request<ExecutionResult<T>>("POST", `/tasks/${pathId(id)}/api`, {
+    return this.http.request<ExecutionResult<T>>("POST", `/api/tasks/${pathId(id)}/api`, {
       ...options,
       body: input,
     });

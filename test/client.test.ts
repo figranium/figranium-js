@@ -91,7 +91,7 @@ describe("Figranium client", () => {
     const result = await client.runTask<number[]>("task/a", { variables: { query: "books" }, runId: "run-1" });
 
     const [url, init] = fetcher.mock.calls[0]!;
-    expect(url).toBe("http://localhost:11345/tasks/task%2Fa/api");
+    expect(url).toBe("http://localhost:11345/api/tasks/task%2Fa/api");
     expect(JSON.parse(String(init?.body))).toEqual({ variables: { query: "books" }, runId: "run-1" });
     expect(result.data).toEqual([1]);
     expect(result.outcome).toBe("anti_bot");
