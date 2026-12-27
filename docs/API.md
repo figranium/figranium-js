@@ -38,7 +38,7 @@ For selector-based `if`/`while` conditions, set `conditionVarType: "selector"`, 
 
 - `executions.list({ apiKeyRoute? })` — defaults to `/api/executions` with `session: true`, or `/api/executions/list` with an API key; `apiKeyRoute` overrides this selection
 - `executions.get(id)`
-- `executions.getFullResult<T>(id)` — fetches `{ result: T }` from `/api/executions/:id/result`; available only when the server has retained a full result; API keys require `results:read` and must allow the execution's Task
+- `executions.getFullResult<T>(id)` — fetches `{ result: T }` from `/api/executions/:id/result`; available only when the server has retained a full result; API keys require `tasks:run` and must allow the execution's Task
 - `executions.delete(id)`
 - `executions.clear()`
 - `executions.stop({ runId })`
@@ -119,4 +119,4 @@ These methods and their top-level aliases call `/scrape`, `/agent`, and `/headfu
 
 ## Scope of the SDK
 
-The v0.7+ SDK deliberately does **not** expose `auth`, `credentials`, `settings`, `browser`, or `apiKeys` administration resources. Baserow credentials, 1Password Vault setup, import/export administration, and Cloud authentication handoff belong to workspace/session flows, not generic scoped API-key automation. Server authorization remains authoritative for every method.
+The v0.7+ SDK deliberately does **not** expose `auth`, `credentials`, `settings`, or `browser` administration resources. Scoped API-key administration is exposed through `apiKeys` only with an authenticated workspace session. Baserow credentials, 1Password Vault setup, import/export administration, and Cloud authentication handoff belong to workspace/session flows, not generic scoped API-key automation. Server authorization remains authoritative for every method.
