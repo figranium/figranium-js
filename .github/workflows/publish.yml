@@ -55,7 +55,7 @@ jobs:
           [[ "$SHA" == "$TARGET" ]]
           printf 'tag=%s\nsha=%s\n' "$TAG" "$SHA" >> "$GITHUB_OUTPUT"
       - name: Check out verified release source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.verify.outputs.sha }}
           persist-credentials: false
