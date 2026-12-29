@@ -2,11 +2,16 @@ name: Publish package to npm
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/release-requests/npm-v0.7.1-retry.json"
   release:
     types: [published]
 
 permissions:
   contents: read
+  actions: read
   id-token: write
 
 concurrency:
@@ -16,15 +21,29 @@ concurrency:
 jobs:
   publish:
     name: Verify and publish
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     steps:
       - name: Verify published tag and release date
+        id: verify
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_TYPE" == "tag" ]]
-          TAG="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$(TZ=Africa/Cairo date +%F)" == 2026-12-29 ]]
+            MARKER="$(gh api "repos/${GITHUB_REPOSITORY}/contents/.github/release-requests/npm-v0.7.1-retry.json?ref=${GITHUB_SHA}" --jq .content | base64 -d)"
+            TAG="$(jq -er '.tag' <<<"$MARKER")"
+            TARGET="$(jq -er '.target' <<<"$MARKER")"
+            [[ "$TAG" == v0.7.1 && "$TARGET" == d66013dd2eaef747a9aa56287c54476e78f6f1b5 ]]
+            STATUS="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" -f head_sha="$TARGET" -f event=push -f branch=main -f per_page=10 --jq '.workflow_runs[0].conclusion // "pending"')"
+            [[ "$STATUS" == success ]]
+            COMPARE="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${TARGET}...${GITHUB_SHA}")"
+            jq -e '.status == "ahead" and (.files | length == 3) and ([.files[].filename] | sort) == [".github/release-requests/npm-v0.7.1-retry.json", ".github/release-requests/v0.7.1.json", ".github/workflows/publish.yml"]' <<<"$COMPARE" >/dev/null
+          else
+            [[ "$GITHUB_REF_TYPE" == "tag" ]]
+            TAG="$GITHUB_REF_NAME"
+            TARGET="$GITHUB_SHA"
+          fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if [[ "$TAG" == "v0.7.1" && "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
             echo "::error::The Browsers v1 compatible SDK release is scheduled for December 29 (Cairo)."
@@ -33,9 +52,13 @@ jobs:
           STATUS="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.draft == false and .prerelease == false')"
           [[ "$STATUS" == "true" ]]
           SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)"
-          [[ "$SHA" == "$GITHUB_SHA" ]]
-      - name: Check out repository
-        uses: useblacksmith/checkout@v1
+          [[ "$SHA" == "$TARGET" ]]
+          printf 'tag=%s\nsha=%s\n' "$TAG" "$SHA" >> "$GITHUB_OUTPUT"
+      - name: Check out verified release source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.verify.outputs.sha }}
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -45,7 +68,9 @@ jobs:
           package-manager-cache: false
 
       - name: Verify version
-        run: node -e 'if ("v" + require("./package.json").version !== process.env.GITHUB_REF_NAME) process.exit(1)'
+        env:
+          TARGET_TAG: ${{ steps.verify.outputs.tag }}
+        run: node -e 'if ("v" + require("./package.json").version !== process.env.TARGET_TAG) process.exit(1)'
 
       - name: Install dependencies
         run: npm ci
@@ -54,8 +79,10 @@ jobs:
         run: npm run check
 
       - name: Confirm Cairo publication date
+        env:
+          TARGET_TAG: ${{ steps.verify.outputs.tag }}
         run: |
-          if [[ "$GITHUB_REF_NAME" == "v0.7.1" && "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
+          if [[ "$TARGET_TAG" == "v0.7.1" && "$(TZ=Africa/Cairo date +%F)" != "2026-12-29" ]]; then
             echo "::error::Hold registry publication outside December 29 (Cairo)."
             exit 1
           fi
