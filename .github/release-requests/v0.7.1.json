@@ -1,0 +1,5 @@
+{
+  "tag": "v0.7.1",
+  "target": "d66013dd2eaef747a9aa56287c54476e78f6f1b5",
+  "notes": "### Browsers 1.0 compatibility\n- Use the canonical saved Task execution route and support named cookie states.\n- Keep scoped API-key execution results separate from session-only administration.\n- Correct Cabinet and Task response typing and session-authenticated version deletion."
+}
